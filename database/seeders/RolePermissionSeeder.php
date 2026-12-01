@@ -74,6 +74,7 @@ class RolePermissionSeeder extends Seeder
                 'employee.dashboard',
                 'employee.p2h',
                 'employee.timesheet',
+                'employee.support_timesheet',
             ],
         ];
 

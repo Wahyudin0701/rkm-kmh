@@ -42,11 +42,16 @@ class SimperType extends Model
         $defaultHeavy = [
             'Dump Truck',
             'Excavator',
+            'Rough Terrain Crane',
             'Wheel Loader',
             'Motor Grader',
+            'Dozer',
+            'Forklift',
             'Truk Mixer',
             'Water Truck',
-            'Forklift',
+            'Fuel Truck',
+            'Vibro',
+            'Boomlift',
             'Crane Truck',
             'Crawler Crane',
             'Concrete Pump Truck',
@@ -151,9 +156,31 @@ class SimperType extends Model
             return true;
         }
 
-        // Bandingkan case-insensitive
+        // Bandingkan case-insensitive serta normalisasi alias tipe unit
+        $aliases = [
+            'ROUGHTER CRANE' => 'ROUGH TERRAIN CRANE',
+            'ROUGH CRANE' => 'ROUGH TERRAIN CRANE',
+            'BULLDOZER' => 'DOZER',
+            'MIXER TRUCK' => 'TRUK MIXER',
+            'BORE PILE' => 'BORE PILE RIG',
+            'CRAWLER ROCK DRILL' => 'CRAWLER RIG DRILL',
+            'CARRYDECK CRANE' => 'CARRY DECK CRANE',
+            'SCISSOR LIFT' => 'SCISSORLIFT',
+            'VIBRO ROLLER' => 'VIBRO',
+        ];
+
+        $normalize = static function (string $val) use ($aliases): string {
+            $u = strtoupper(trim($val));
+            return $aliases[$u] ?? $u;
+        };
+
+        $normalizedTarget = $normalize($targetScope);
+
         foreach ($scopes as $s) {
             if (strcasecmp($s, $targetScope) === 0) {
+                return true;
+            }
+            if ($normalize((string) $s) === $normalizedTarget) {
                 return true;
             }
         }

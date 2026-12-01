@@ -472,7 +472,13 @@
                 @endif
 
                 <!-- Grup: Portal Karyawan & Driver -->
-                @if(auth()->user()->canAny(['employee.dashboard', 'employee.p2h', 'employee.timesheet']))
+                @if(auth()->user()->canAny(['employee.dashboard', 'employee.p2h', 'employee.timesheet', 'employee.support_timesheet']))
+                @php
+                    $navEmployeeDesktop = auth()->user()->employee;
+                    $canHeavyTimesheetDesktop = auth()->user()->can('employee.support_timesheet')
+                        && $navEmployeeDesktop
+                        && $navEmployeeDesktop->canOperateHeavyEquipment();
+                @endphp
                 <div>
                     <p class="px-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                         PORTAL KARYAWAN & DRIVER
@@ -501,6 +507,14 @@
                             <span>Timesheet</span>
                         </a>
                         @endcan
+
+                        @if($canHeavyTimesheetDesktop)
+                        <a href="{{ route('employee.support_timesheet.index') }}" 
+                           class="flex items-center space-x-3 px-3.5 py-2.5 text-sm {{ request()->routeIs('employee.support_timesheet.*') ? 'sidebar-item-active' : 'sidebar-item-inactive' }}">
+                            <i class="fa-solid fa-stopwatch text-base w-5 text-center"></i>
+                            <span>Timesheet Alat Berat</span>
+                        </a>
+                        @endif
 
                         <a href="{{ route('employee.history') }}" 
                            class="flex items-center space-x-3 px-3.5 py-2.5 text-sm {{ request()->routeIs('employee.history*') ? 'sidebar-item-active' : 'sidebar-item-inactive' }}">
@@ -861,7 +875,13 @@
                 @endif
 
                 <!-- Grup: Portal Karyawan & Driver Mobile -->
-                @if(auth()->user()->canAny(['employee.dashboard', 'employee.p2h', 'employee.timesheet']))
+                @if(auth()->user()->canAny(['employee.dashboard', 'employee.p2h', 'employee.timesheet', 'employee.support_timesheet']))
+                @php
+                    $navEmployeeMobile = auth()->user()->employee;
+                    $canHeavyTimesheetMobile = auth()->user()->can('employee.support_timesheet')
+                        && $navEmployeeMobile
+                        && $navEmployeeMobile->canOperateHeavyEquipment();
+                @endphp
                 <div>
                     <p class="px-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                         PORTAL KARYAWAN & DRIVER
@@ -887,6 +907,13 @@
                             <span>Timesheet</span>
                         </a>
                         @endcan
+
+                        @if($canHeavyTimesheetMobile)
+                        <a href="{{ route('employee.support_timesheet.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm {{ request()->routeIs('employee.support_timesheet.*') ? 'sidebar-item-active' : 'sidebar-item-inactive' }}">
+                            <i class="fa-solid fa-stopwatch w-5 text-center"></i>
+                            <span>Timesheet Alat Berat</span>
+                        </a>
+                        @endif
 
                         <a href="{{ route('employee.history') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm {{ request()->routeIs('employee.history*') ? 'sidebar-item-active' : 'sidebar-item-inactive' }}">
                             <i class="fa-solid fa-clock-rotate-left w-5 text-center"></i>
@@ -998,6 +1025,8 @@
                     Log Verifikasi Gerbang
                 @elseif(request()->routeIs('employee.dashboard'))
                     Dashboard Karyawan
+                @elseif(request()->routeIs('employee.support_timesheet.*'))
+                    Timesheet Alat Berat
                 @elseif(request()->routeIs('employee.history*'))
                     Riwayat Aktivitas
                 @elseif(request()->routeIs('p2h.*'))

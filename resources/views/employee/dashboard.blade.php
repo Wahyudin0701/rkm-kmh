@@ -219,9 +219,22 @@
     </div>
     @endif
 
-    {{-- 2 Card Fitur: Pemeriksaan P2H dan Timesheet (Dikontrol Hak Akses RBAC) --}}
-    @if(auth()->user()->can('employee.p2h') || auth()->user()->can('employee.timesheet'))
-    <div class="grid grid-cols-1 {{ auth()->user()->can('employee.p2h') && auth()->user()->can('employee.timesheet') ? 'md:grid-cols-2' : '' }} gap-5 sm:gap-6">
+    {{-- Card Fitur: Pemeriksaan P2H, Timesheet LV, dan Timesheet Alat Berat (Dikontrol Hak Akses RBAC & SIMPER) --}}
+    @php
+        $canHeavyTimesheetCard = auth()->user()->can('employee.support_timesheet')
+            && $employee
+            && $employee->canOperateHeavyEquipment();
+        $visibleEmployeeCards = (auth()->user()->can('employee.p2h') ? 1 : 0)
+            + (auth()->user()->can('employee.timesheet') ? 1 : 0)
+            + ($canHeavyTimesheetCard ? 1 : 0);
+        $gridColsClass = match($visibleEmployeeCards) {
+            3 => 'md:grid-cols-3',
+            2 => 'md:grid-cols-2',
+            default => '',
+        };
+    @endphp
+    @if($visibleEmployeeCards > 0)
+    <div class="grid grid-cols-1 {{ $gridColsClass }} gap-5 sm:gap-6">
         {{-- Card 1: Pemeriksaan P2H --}}
         @can('employee.p2h')
         <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between group">
@@ -286,6 +299,39 @@
             </div>
         </div>
         @endcan
+
+        {{-- Card 3: Timesheet Alat Berat (Khusus Akun Bersimper Alat Berat) --}}
+        @if($canHeavyTimesheetCard)
+        <div class="bg-white rounded-2xl border border-emerald-200/80 p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between group bg-gradient-to-br from-white to-emerald-50/20">
+            <div>
+                <div class="flex items-center justify-end mb-4">
+                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                        Alat Berat (SIMPER Terverifikasi)
+                    </span>
+                </div>
+                <h2 class="text-lg sm:text-xl font-black text-slate-900 tracking-tight mb-1">
+                    Timesheet Alat Berat
+                </h2>
+                <p class="text-xs sm:text-sm text-slate-500 leading-relaxed mb-4">
+                    Pencatatan jam operasi (HM) alat berat harian terikat langsung ke akun Anda dan unit sesuai izin SIMPER Alat Berat aktif.
+                </p>
+                <div class="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100 flex items-center justify-between gap-2">
+                    <span class="text-slate-400">Izin Alat Berat:</span>
+                    <span class="font-extrabold text-[#1b5e20] truncate">
+                        {{ $employee->simpers->filter(fn($s) => $s->isValid() && $s->simperType && !$s->simperType->coversScope('light_vehicle'))->map(fn($s) => str_replace('SIMPER-', '', $s->simperType->code))->implode(', ') ?: 'Aktif' }}
+                    </span>
+                </div>
+            </div>
+
+            <div class="mt-6 pt-4 border-t border-slate-100">
+                <a href="{{ route('employee.support_timesheet.index') }}" class="w-full bg-[#1b5e20] hover:bg-[#144918] active:scale-[0.99] text-white font-bold py-3 px-4 rounded-xl shadow-sm transition flex items-center justify-center space-x-2 text-xs sm:text-sm">
+                    <i class="fa-solid fa-stopwatch text-sm"></i>
+                    <span>Buka Timesheet Alat Berat</span>
+                    <i class="fa-solid fa-arrow-right text-xs"></i>
+                </a>
+            </div>
+        </div>
+        @endif
     </div>
     @else
     <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-sm">

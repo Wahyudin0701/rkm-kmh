@@ -478,6 +478,7 @@
                             </div>
 
                             <input type="hidden" name="simper_expired_at" id="addSimperDateInput">
+                            <input type="hidden" name="has_simper_matrix" value="1">
 
                             @if(isset($availableSimperTypes) && count($availableSimperTypes) > 0)
                                 <div class="space-y-2 max-h-[48vh] overflow-y-auto pr-1">
@@ -916,6 +917,7 @@
                         </div>
 
                         <input type="hidden" name="simper_expired_at" id="editSimperDate">
+                        <input type="hidden" name="has_simper_matrix" value="1">
 
                         <div id="editSimperWrapper" class="space-y-2">
                             @if(isset($availableSimperTypes) && count($availableSimperTypes) > 0)

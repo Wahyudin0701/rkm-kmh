@@ -2,9 +2,11 @@
 
 @php
     $isHistoryRoute = request()->routeIs('qma.activity.support_timesheet');
+    $isPersonalOperatorMode = $isPersonalOperatorMode ?? false;
+    $personalOperator = $personalOperator ?? null;
 @endphp
 
-@section('title', ($isHistoryRoute ? 'History Timesheet Heavy Equipment' : 'Timesheet Heavy Equipment') . ' - Admin QMA | PT Kerinci Merangin Hidro')
+@section('title', ($isPersonalOperatorMode ? 'Timesheet Alat Berat Saya' : ($isHistoryRoute ? 'History Timesheet Heavy Equipment' : 'Timesheet Heavy Equipment')) . ' | PT Kerinci Merangin Hidro')
 
 @section('content')
 <div class="w-full space-y-6">
@@ -14,7 +16,7 @@
         <div>
             <div class="flex items-center space-x-1.5 mb-1">
                 <span class="text-xs font-bold uppercase tracking-wider text-[#1b5e20]">
-                    MANAJEMEN SISTEM
+                    {{ $isPersonalOperatorMode ? 'PORTAL OPERATOR ALAT BERAT' : 'MANAJEMEN SISTEM' }}
                 </span>
                 <!-- Tombol Info Panduan Halaman Sejajar Kicker -->
                 <button type="button" 
@@ -25,12 +27,23 @@
                 </button>
             </div>
             <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-                {{ $isHistoryRoute ? 'History Timesheet' : 'Timesheet Heavy Equipment' }}
+                {{ $isPersonalOperatorMode ? 'Timesheet Alat Berat' : ($isHistoryRoute ? 'History Timesheet' : 'Timesheet Heavy Equipment') }}
             </h2>
+            @if($isPersonalOperatorMode && $personalOperator)
+                <p class="text-xs text-slate-500 mt-1 flex items-center flex-wrap gap-1.5">
+                    <span>Akun Terikat: <strong class="text-slate-800">{{ $personalOperator->name }}</strong> ({{ $personalOperator->nik }})</span>
+                    @foreach($personalOperator->simpers->filter(fn($s) => $s->isValid() && $s->simperType && !$s->simperType->coversScope('light_vehicle')) as $activeSm)
+                        <span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            {{ str_replace('SIMPER-', '', $activeSm->simperType->code) }} s/d {{ $activeSm->expired_at?->format('d/m/y') }}
+                        </span>
+                    @endforeach
+                </p>
+            @endif
         </div>
 
         <!-- Tombol Aksi Kanan -->
         <div class="flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+            @if(!$isPersonalOperatorMode)
             <!-- Dropdown Menu Ekspor Format it.allrole.web.id -->
             <div class="relative inline-block w-full sm:w-auto flex-1 sm:flex-none" id="exportDropdownContainer">
                 <button type="button" 
@@ -53,10 +66,10 @@
                     </a>
                 </div>
             </div>
+            @endif
 
-            @if(!$isHistoryRoute)
+            @if(!$isHistoryRoute && ($isPersonalOperatorMode || auth()->user()->can('qma.logs.edit_odometer')))
                 <!-- Tombol Tambah Timesheet -->
-                @can('qma.logs.edit_odometer')
                 <button type="button" 
                         onclick="openAddModal()" 
                         class="w-full sm:w-auto flex-1 sm:flex-none bg-[#1b5e20] hover:bg-[#144919] text-white px-3 sm:px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 transition shadow-sm cursor-pointer whitespace-nowrap"
@@ -64,7 +77,6 @@
                     <i class="fa-solid fa-plus text-xs"></i>
                     <span class="truncate">Catat Timesheet</span>
                 </button>
-                @endcan
             @endif
         </div>
     </div>
@@ -158,6 +170,7 @@
                 @endforeach
             </select>
 
+            @if(!$isPersonalOperatorMode)
             <!-- Filter Jenis Operator (Karyawan / Sukon) -->
             <select name="operator_type" 
                     onchange="this.form.submit()" 
@@ -166,6 +179,7 @@
                 <option value="Karyawan" {{ request('operator_type') === 'Karyawan' ? 'selected' : '' }}>Karyawan</option>
                 <option value="Sukon" {{ request('operator_type') === 'Sukon' ? 'selected' : '' }}>Sukon</option>
             </select>
+            @endif
 
             <!-- Filter Tampilan Per Halaman -->
             <select name="per_page" 
@@ -391,7 +405,7 @@
                                         <i class="fa-regular fa-eye text-xs"></i>
                                     </button>
 
-                                    @can('qma.logs.edit_odometer')
+                                    @if(!$isPersonalOperatorMode && auth()->user()->can('qma.logs.edit_odometer'))
                                         @if(!$isHistoryRoute)
                                         <button type="button" 
                                                 data-timesheet="{{ json_encode($ts, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) }}"
@@ -417,7 +431,7 @@
                                             <i class="fa-solid fa-pen-nib text-xs"></i>
                                         </button>
                                         @endif
-                                    @endcan
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -485,7 +499,7 @@
             </div>
 
             <!-- Form Tambah Timesheet -->
-            <form id="addTimesheetForm" method="POST" action="{{ route('qma.support_timesheet.store') }}" class="p-6 space-y-4">
+            <form id="addTimesheetForm" method="POST" action="{{ $isPersonalOperatorMode ? route('employee.support_timesheet.store') : route('qma.support_timesheet.store') }}" class="p-6 space-y-4">
                 @csrf
 
                 <!-- Baris 1: Lokasi Kerja & Heavy Equipment -->
@@ -560,55 +574,77 @@
                 <!-- Baris 2: Pengemudi / Operator & Kategori Pekerjaan -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <div class="flex items-center justify-between mb-1.5">
-                            <label class="block text-xs font-bold text-slate-700">
-                                Pengemudi / Operator <span class="text-rose-500">*</span>
+                        @if($isPersonalOperatorMode && $personalOperator)
+                            <label class="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
+                                <span>Pengemudi / Operator <span class="text-rose-500">*</span></span>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                    <i class="fa-solid fa-lock text-emerald-600 mr-1 text-[9px]"></i> Terikat ke Akun Anda
+                                </span>
                             </label>
-                            <!-- Segmented filter buttons operator -->
-                            <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-[10px]">
-                                <button type="button" 
-                                        onclick="filterOperatorSelect('all', 'add')" 
-                                        id="addOpFilter_all"
-                                        class="px-2 py-0.5 rounded font-bold transition bg-white text-emerald-800 shadow-2xs">
-                                    Semua
-                                </button>
-                                <button type="button" 
-                                        onclick="filterOperatorSelect('Karyawan', 'add')" 
-                                        id="addOpFilter_Karyawan"
-                                        class="px-2 py-0.5 rounded font-bold transition text-slate-600 hover:text-slate-900">
-                                    Karyawan
-                                </button>
-                                <button type="button" 
-                                        onclick="filterOperatorSelect('Sukon', 'add')" 
-                                        id="addOpFilter_Sukon"
-                                        class="px-2 py-0.5 rounded font-bold transition text-slate-600 hover:text-slate-900">
-                                    Sukon
-                                </button>
+                            <input type="hidden" name="operator_id" value="{{ $personalOperator->id }}">
+                            <div class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 text-slate-800 flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p class="text-xs font-extrabold text-slate-900 truncate">{{ $personalOperator->name }}</p>
+                                    <p class="text-[10px] font-mono text-slate-600">NIK: {{ $personalOperator->nik }}</p>
+                                </div>
+                                <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-white text-[#1b5e20] border border-emerald-200 flex-shrink-0">
+                                    SIMPER Aktif
+                                </span>
                             </div>
-                        </div>
-                        <select name="operator_id" 
-                                id="addOperatorSelect" 
-                                required 
-                                class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-[#1b5e20] focus:ring-1 focus:ring-[#1b5e20] transition">
-                            <option value="">-- Pilih Heavy Equipment Terlebih Dahulu --</option>
-                            @foreach($operators as $op)
-                                @php
-                                    $opType = $op->employee_type ?: 'Karyawan';
-                                    $simperTag = '';
-                                    if ($op->simper_expired_at) {
-                                        $exp = \Carbon\Carbon::parse($op->simper_expired_at);
-                                        $simperTag = $exp->isPast() ? '[SIMPER EXPIRED]' : '[SIMPER S/D ' . $exp->format('d/m/y') . ']';
-                                    }
-                                @endphp
-                                <option value="{{ $op->id }}" data-type="{{ $opType }}">
-                                    [{{ $opType }}] {{ $op->name }} ({{ $op->nik }}) {{ $op->is_operator ? '★' : '' }} {{ $simperTag }}
-                                </option>
-                            @endforeach
-                        </select>
-                        <p id="addOperatorCountHelp" class="text-[10px] text-slate-400 mt-1 flex items-center justify-between">
-                            <span>Total personil: - (Pilih unit terlebih dahulu)</span>
-                            <span class="text-emerald-700 font-semibold" id="addOperatorCurrentFilterText">Filter: Semua</span>
-                        </p>
+                            <p class="text-[10px] text-emerald-700 mt-1">
+                                Pilihan unit di atas otomatis dibatasi sesuai tipe SIMPER Alat Berat milik akun Anda.
+                            </p>
+                        @else
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label class="block text-xs font-bold text-slate-700">
+                                    Pengemudi / Operator <span class="text-rose-500">*</span>
+                                </label>
+                                <!-- Segmented filter buttons operator -->
+                                <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-[10px]">
+                                    <button type="button" 
+                                            onclick="filterOperatorSelect('all', 'add')" 
+                                            id="addOpFilter_all"
+                                            class="px-2 py-0.5 rounded font-bold transition bg-white text-emerald-800 shadow-2xs">
+                                        Semua
+                                    </button>
+                                    <button type="button" 
+                                            onclick="filterOperatorSelect('Karyawan', 'add')" 
+                                            id="addOpFilter_Karyawan"
+                                            class="px-2 py-0.5 rounded font-bold transition text-slate-600 hover:text-slate-900">
+                                        Karyawan
+                                    </button>
+                                    <button type="button" 
+                                            onclick="filterOperatorSelect('Sukon', 'add')" 
+                                            id="addOpFilter_Sukon"
+                                            class="px-2 py-0.5 rounded font-bold transition text-slate-600 hover:text-slate-900">
+                                        Sukon
+                                    </button>
+                                </div>
+                            </div>
+                            <select name="operator_id" 
+                                    id="addOperatorSelect" 
+                                    required 
+                                    class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-[#1b5e20] focus:ring-1 focus:ring-[#1b5e20] transition">
+                                <option value="">-- Pilih Heavy Equipment Terlebih Dahulu --</option>
+                                @foreach($operators as $op)
+                                    @php
+                                        $opType = $op->employee_type ?: 'Karyawan';
+                                        $simperTag = '';
+                                        if ($op->simper_expired_at) {
+                                            $exp = \Carbon\Carbon::parse($op->simper_expired_at);
+                                            $simperTag = $exp->isPast() ? '[SIMPER EXPIRED]' : '[SIMPER S/D ' . $exp->format('d/m/y') . ']';
+                                        }
+                                    @endphp
+                                    <option value="{{ $op->id }}" data-type="{{ $opType }}">
+                                        [{{ $opType }}] {{ $op->name }} ({{ $op->nik }}) {{ $op->is_operator ? '★' : '' }} {{ $simperTag }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            <p id="addOperatorCountHelp" class="text-[10px] text-slate-400 mt-1 flex items-center justify-between">
+                                <span>Total personil: - (Pilih unit terlebih dahulu)</span>
+                                <span class="text-emerald-700 font-semibold" id="addOperatorCurrentFilterText">Filter: Semua</span>
+                            </p>
+                        @endif
                     </div>
 
                     <div>

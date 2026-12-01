@@ -178,7 +178,7 @@
 
             <!-- 2. Panel Konten List Pertanyaan Berdasarkan Section yang Dipilih -->
             <div id="p2hPanelsContainer" class="space-y-4">
-                @foreach($groupedItems as $sectionName => $itemsInSection)
+                @forelse($groupedItems as $sectionName => $itemsInSection)
                     @php
                         $secKey = 'sec_' . md5($sectionName);
                         $isFirst = $loop->first;
@@ -327,7 +327,17 @@
                             </div>
                         @endif
                     </div>
-                @endforeach
+                @empty
+                    <div class="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center space-y-2">
+                        <div class="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+                            <i class="fa-solid fa-clipboard-question text-lg"></i>
+                        </div>
+                        <h4 class="text-sm font-bold text-amber-950">Daftar Pertanyaan Ceklis P2H Belum Tersedia</h4>
+                        <p class="text-xs text-amber-800 max-w-md mx-auto">
+                            Template ceklis untuk unit <strong>{{ $vehicle->code }}</strong> ({{ $vehicle->unit_category ?? $vehicle->unit_type ?? '-' }}) belum memiliki butir pertanyaan. Silakan hubungi Admin QMA untuk melengkapi Master Template P2H.
+                        </p>
+                    </div>
+                @endforelse
             </div>
         </div>
 

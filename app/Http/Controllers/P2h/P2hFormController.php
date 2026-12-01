@@ -53,7 +53,21 @@ class P2hFormController extends Controller
         }
 
         $vehicles = $query->with('p2hTemplate')->orderBy('code')->paginate(32)->withQueryString();
-        $categories = P2hTemplate::orderBy('name')->pluck('name');
+        $categories = P2hTemplate::query()
+            ->where(function ($q) {
+                $q->whereHas('items')
+                  ->orWhere('code', 'like', 'CAT-%')
+                  ->orWhereIn('name', function ($sub) {
+                      $sub->select('unit_category')
+                          ->from('vehicles')
+                          ->where('category', 'unit_support')
+                          ->whereNotNull('unit_category');
+                  });
+            })
+            ->orderBy('name')
+            ->pluck('name')
+            ->unique()
+            ->values();
 
         $user = Auth::user();
         $employee = $user ? $user->employee : null;
@@ -66,8 +80,15 @@ class P2hFormController extends Controller
      */
     public function show(Request $request, string $code): View|RedirectResponse
     {
-        $vehicle = Vehicle::where('code', $code)
+        $cleanCode = preg_replace('/[^a-zA-Z0-9]/', '', $code);
+        $vehicle = Vehicle::with(['p2hTemplate', 'parent.p2hTemplate'])
             ->where('category', 'unit_support')
+            ->where(function ($q) use ($code, $cleanCode) {
+                $q->where('code', $code);
+                if (!empty($cleanCode)) {
+                    $q->orWhereRaw("REPLACE(REPLACE(code, ' ', ''), '-', '') = ?", [$cleanCode]);
+                }
+            })
             ->firstOrFail();
 
         $user = Auth::user();
@@ -80,25 +101,28 @@ class P2hFormController extends Controller
             $simperNotice = "Anda login sebagai Administrator / Verifikator QMA. Anda memiliki wewenang untuk mengisi atau mengoreksi formulir P2H unit secara langsung.";
         } elseif ($employee && !$employee->is_operator) {
             $simperNotice = "Catatan: Profil karyawan Anda ({$employee->name}) belum ditandai sebagai Operator di modul HSE. Formulir tetap dapat dikirim sesuai izin akses (RBAC) yang diberikan.";
-        } elseif ($employee && !$employee->hasValidSimper()) {
+        } elseif ($employee && !$employee->hasValidSimperForVehicle($vehicle)) {
             $expDate = $employee->simper_expired_at ? $employee->simper_expired_at->format('d/m/Y') : 'Belum Terdaftar';
-            $simperNotice = "Catatan: Masa berlaku SIMPER ({$expDate}) perlu diperbarui ke Divisi HSE. Formulir tetap dapat dikirim sesuai izin akses (RBAC) yang diberikan.";
+            $unitCat = $vehicle->unit_category ?: ($vehicle->unit_type ?: $vehicle->code);
+            $simperNotice = "Catatan: Izin SIMPER untuk unit {$unitCat} ({$expDate}) belum terdaftar atau kedaluwarsa di Divisi HSE. Formulir tetap dapat dikirim sesuai izin akses (RBAC) yang diberikan.";
         }
 
-        // Tentukan template P2H yang digunakan
-        $template = $vehicle->p2hTemplate;
-        if (!$template && $vehicle->unit_category) {
-            $template = P2hTemplate::where('name', 'like', "%{$vehicle->unit_category}%")
-                ->orWhere('code', 'like', "%{$vehicle->unit_category}%")
-                ->first();
+        // Tentukan template P2H yang digunakan (utamakan template resmi yang memiliki butir ceklis)
+        $template = P2hTemplate::resolvePopulatedForVehicle($vehicle);
+
+        // Self-healing: perbarui referensi template unit jika sebelumnya kosong atau menunjuk template 0 item
+        if ($template && $vehicle->p2h_template_id !== $template->id) {
+            $vehicle->update(['p2h_template_id' => $template->id]);
         }
 
         if (!$template) {
-            // Ambil template default pertama jika belum terpetakan spesifik
-            $template = P2hTemplate::first();
+            $template = $vehicle->p2hTemplate
+                ?? $vehicle->parent?->p2hTemplate
+                ?? P2hTemplate::whereHas('items')->first()
+                ?? P2hTemplate::first();
         }
 
-        $items = $template ? $template->items : collect();
+        $items = $template ? $template->items()->orderBy('sequence')->get() : collect();
         $groupedItems = [];
         foreach ($items as $item) {
             $groupedItems[$item->section][] = $item;

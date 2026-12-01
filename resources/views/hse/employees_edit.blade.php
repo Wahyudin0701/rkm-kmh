@@ -194,6 +194,7 @@
                     <!-- Body Checklist SIMPER -->
                     <div id="viewSimperContainer" class="p-5 space-y-3.5">
                         <input type="hidden" name="simper_expired_at" id="viewPrimarySimperDate" value="{{ $employee->simper_expired_at?->format('Y-m-d') }}">
+                        <input type="hidden" name="has_simper_matrix" value="1">
 
                         @forelse($availableSimperTypes as $st)
                             @php

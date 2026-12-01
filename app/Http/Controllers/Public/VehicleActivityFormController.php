@@ -43,8 +43,7 @@ class VehicleActivityFormController extends Controller
             $employee = $user->getOrCreateEmployee();
 
             // Admin privileged (Super Admin, QMA, Pos Gerbang) dapat memantau seluruh armada
-            $isPrivilegedUser = $user->role === 'super-admin'
-                || $user->hasRole('super-admin')
+            $isPrivilegedUser = $user->isSuperAdmin()
                 || $user->can('qma.vehicles.view')
                 || $user->can('qma.logs.view');
 

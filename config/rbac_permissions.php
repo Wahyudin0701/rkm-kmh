@@ -236,6 +236,10 @@ return [
                     'label' => 'Mencatat Perjalanan Kendaraan (Timesheet / Scan QR)',
                     'description' => 'Mengisi formulir keberangkatan dan kepulangan mobil operasional melalui scan stiker QR.',
                 ],
+                'employee.support_timesheet' => [
+                    'label' => 'Mengisi Timesheet Alat Berat (Operator)',
+                    'description' => 'Mengakses modul Timesheet Alat Berat khusus akun operator yang memiliki izin SIMPER Alat Berat aktif.',
+                ],
             ],
         ],
     ],

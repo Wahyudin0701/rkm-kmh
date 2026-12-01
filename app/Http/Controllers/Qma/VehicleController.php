@@ -1317,11 +1317,20 @@ class VehicleController extends Controller
                 $photoPath = ImageCompressionService::uploadAndCompress($request->file('photo'), 'vehicles', 800, 800, 75);
             }
 
+            $resolvedTemplateId = $category->p2h_template_id;
+            if (!$resolvedTemplateId || !($category->p2hTemplate && $category->p2hTemplate->items()->exists())) {
+                $populatedTemplate = P2hTemplate::resolvePopulatedForVehicle($category);
+                if ($populatedTemplate) {
+                    $resolvedTemplateId = $populatedTemplate->id;
+                    $category->update(['p2h_template_id' => $resolvedTemplateId]);
+                }
+            }
+
             $unit = Vehicle::create([
                 'code' => $code,
                 'category' => 'unit_support',
                 'parent_id' => $category->id,
-                'p2h_template_id' => $category->p2h_template_id,
+                'p2h_template_id' => $resolvedTemplateId,
                 'brand_type' => $category->brand_type,
                 'unit_category' => $category->unit_category,
                 'unit_type' => $category->unit_type,
@@ -1445,17 +1454,52 @@ class VehicleController extends Controller
         $vehicle = Vehicle::create($validated);
 
         if ($vehicle->isSupportCategory()) {
-            // Otomatis buatkan Master Template P2H baru jika belum ada
-            $templateCode = $vehicle->code;
-            $template = P2hTemplate::firstOrCreate(
-                ['code' => $templateCode],
-                [
-                    'name' => $vehicle->unit_category ?: ($vehicle->unit_type ?: $vehicle->brand_type),
-                    'description' => "Template form inspeksi P2H resmi untuk " . ($vehicle->unit_category ?: $vehicle->brand_type) . " (Kode: {$templateCode}).",
-                    'is_active' => true,
-                ]
-            );
-            $vehicle->update(['p2h_template_id' => $template->id]);
+            // 1. Jika unit fisik ditambahkan via form utama Heavy Equipment (misal EX 03),
+            //    cocokkan otomatis ke Kategori Induk & Master Template P2H yang sudah memiliki butir ceklis.
+            $matchedParent = null;
+            if (!str_starts_with($vehicle->code, 'CAT-') && ($vehicle->unit_type || $vehicle->unit_category)) {
+                $matchedParent = Vehicle::unitSupportCategories()
+                    ->where('id', '!=', $vehicle->id)
+                    ->where('code', 'like', 'CAT-%')
+                    ->where(function ($q) use ($vehicle) {
+                        if ($vehicle->unit_type) {
+                            $q->orWhereRaw('UPPER(unit_type) = ?', [strtoupper($vehicle->unit_type)])
+                              ->orWhereRaw('UPPER(unit_category) = ?', [strtoupper($vehicle->unit_type)]);
+                        }
+                        if ($vehicle->unit_category) {
+                            $q->orWhereRaw('UPPER(unit_category) = ?', [strtoupper($vehicle->unit_category)]);
+                        }
+                    })
+                    ->first();
+            }
+
+            if ($matchedParent) {
+                $resolvedTemplate = P2hTemplate::resolvePopulatedForVehicle($matchedParent)
+                    ?? P2hTemplate::resolvePopulatedForVehicle($vehicle);
+                $vehicle->update([
+                    'parent_id' => $matchedParent->id,
+                    'unit_category' => $matchedParent->unit_category ?: $vehicle->unit_category,
+                    'p2h_template_id' => $resolvedTemplate?->id ?? $matchedParent->p2h_template_id,
+                ]);
+            } else {
+                // 2. Cek apakah sudah ada Master Template P2H resmi yang sudah terisi item untuk kategori ini
+                $populatedTemplate = P2hTemplate::resolvePopulatedForVehicle($vehicle);
+                if ($populatedTemplate) {
+                    $vehicle->update(['p2h_template_id' => $populatedTemplate->id]);
+                } else {
+                    // 3. Jika benar-benar kategori baru yang belum ada templatenya, buatkan Master Template P2H baru
+                    $templateCode = $vehicle->code;
+                    $template = P2hTemplate::firstOrCreate(
+                        ['code' => $templateCode],
+                        [
+                            'name' => $vehicle->unit_category ?: ($vehicle->unit_type ?: $vehicle->brand_type),
+                            'description' => "Template form inspeksi P2H resmi untuk " . ($vehicle->unit_category ?: $vehicle->brand_type) . " (Kode: {$templateCode}).",
+                            'is_active' => true,
+                        ]
+                    );
+                    $vehicle->update(['p2h_template_id' => $template->id]);
+                }
+            }
         }
 
         $categoryLabel = $vehicle->isLightVehicle() ? 'Light Vehicle (LV)' : 'Unit Heavy Equipment';

@@ -142,6 +142,33 @@ class EmployeeController extends Controller
     }
 
     /**
+     * Ambil daftar jenis SIMPER aktif dengan urutan prioritas unit proyek (LV, DT, EX, RC, dll.).
+     */
+    private function getOrderedSimperTypes()
+    {
+        $priorityOrder = [
+            'SIMPER-LV' => 1,
+            'SIMPER-DT' => 2,
+            'SIMPER-EX' => 3,
+            'SIMPER-RC' => 4,
+            'SIMPER-WL' => 5,
+            'SIMPER-MG' => 6,
+            'SIMPER-DZ' => 7,
+            'SIMPER-FK' => 8,
+            'SIMPER-HEAVY' => 99,
+        ];
+
+        return SimperType::active()
+            ->orderBy('name')
+            ->get()
+            ->sortBy(fn ($st) => [
+                $priorityOrder[$st->code] ?? 50,
+                $st->name,
+            ])
+            ->values();
+    }
+
+    /**
      * Tampilkan daftar master karyawan HSE & status SIMPER.
      */
     public function index(Request $request): View
@@ -166,7 +193,7 @@ class EmployeeController extends Controller
             $employeeTypes[] = 'Sukon';
         }
 
-        $availableSimperTypes = SimperType::active()->orderBy('name')->get();
+        $availableSimperTypes = $this->getOrderedSimperTypes();
 
         $unitKerjaList = Employee::whereNotNull('unit_kerja')
             ->where('unit_kerja', '!=', '')
@@ -761,7 +788,7 @@ class EmployeeController extends Controller
     public function edit(int $id): View
     {
         $employee = Employee::with(['simpers.simperType'])->findOrFail($id);
-        $availableSimperTypes = SimperType::active()->orderBy('name')->get();
+        $availableSimperTypes = $this->getOrderedSimperTypes();
 
         $employeeTypes = Employee::distinct()
             ->whereNotNull('employee_type')
@@ -981,6 +1008,10 @@ class EmployeeController extends Controller
                 ->forceDelete();
 
             $employee->update(['simper_expired_at' => $maxExpiredAt]);
+        } elseif ($request->boolean('has_simper_matrix')) {
+            // Jika form matriks SIMPER dikirim tanpa satu pun tipe dicentang, kosongkan seluruh SIMPER personil
+            $employee->simpers()->forceDelete();
+            $employee->update(['simper_expired_at' => null]);
         } elseif ($request->filled('renew_simper_type_id')) {
             // Khusus alur Perpanjang SIMPER via Modal (#renewModal)
             $renewTypeId = $request->input('renew_simper_type_id');

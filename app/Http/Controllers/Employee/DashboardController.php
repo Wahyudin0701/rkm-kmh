@@ -23,7 +23,7 @@ class DashboardController extends Controller
     public function index(): View
     {
         $user = auth()->user();
-        if (!$user->isSuperAdmin() && !$user->can('employee.dashboard') && !$user->can('employee.timesheet') && !$user->can('employee.p2h')) {
+        if (!$user->isSuperAdmin() && !$user->can('employee.dashboard') && !$user->can('employee.timesheet') && !$user->can('employee.p2h') && !$user->can('employee.support_timesheet')) {
             abort(403, 'Akses Ditolak: Anda tidak memiliki wewenang untuk membuka halaman operasional karyawan.');
         }
 
@@ -215,7 +215,7 @@ class DashboardController extends Controller
     public function history(Request $request): View
     {
         $user = auth()->user();
-        if (!$user->isSuperAdmin() && !$user->can('employee.dashboard') && !$user->can('employee.timesheet') && !$user->can('employee.p2h') && !$user->isEmployee()) {
+        if (!$user->isSuperAdmin() && !$user->can('employee.dashboard') && !$user->can('employee.timesheet') && !$user->can('employee.p2h') && !$user->can('employee.support_timesheet') && !$user->isEmployee()) {
             abort(403, 'Akses Ditolak: Anda tidak memiliki wewenang untuk membuka halaman riwayat aktivitas karyawan.');
         }
 
@@ -235,8 +235,8 @@ class DashboardController extends Controller
         $canP2h = $hasP2hRecords || ($user->can('employee.p2h') && $canHeavy);
 
         // 4. Modul Timesheet Heavy Equipment:
-        // Hanya tampil jika karyawan memiliki riwayat timesheet ATAU (memiliki izin SIMPER alat berat dan status operator)
-        $canTimesheet = $hasTimesheetRecords || ($canHeavy && ($employee?->is_operator || $user->can('qma.logs.view')));
+        // Hanya tampil jika karyawan memiliki riwayat timesheet ATAU memiliki izin akses & SIMPER alat berat aktif
+        $canTimesheet = $hasTimesheetRecords || ($canHeavy && ($user->can('employee.support_timesheet') || $employee?->is_operator || $user->can('qma.logs.view')));
 
         // 5. Modul Perjalanan Pos Gerbang (LV):
         // Tampil jika karyawan memiliki riwayat perjalanan ATAU (memiliki hak akses employee.timesheet dan SIMPER LV)

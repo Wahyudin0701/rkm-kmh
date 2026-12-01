@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Qma;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\UnitSupportTimesheet;
+use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleLocationHistory;
 use App\Services\QmaTablePdfExporter;
@@ -38,13 +39,53 @@ class SupportTimesheetController extends Controller
     ];
 
     /**
+     * Tentukan apakah user memiliki kewenangan penuh QMA / Super Admin pada Timesheet Alat Berat.
+     */
+    private function isPrivilegedTimesheetUser(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $user->isSuperAdmin()
+            || $user->isQmaAdmin()
+            || $user->can('qma.logs.view')
+            || $user->can('qma.logs.edit_odometer')
+            || $user->can('qma.vehicles.create');
+    }
+
+    /**
+     * Pastikan akun operator non-admin memiliki izin RBAC serta SIMPER Alat Berat aktif,
+     * dan ikat seluruh aksi timesheet hanya ke profil karyawannya sendiri.
+     */
+    private function resolvePersonalOperatorOrAbort(?User $user): Employee
+    {
+        if (!$user || !$user->can('employee.support_timesheet')) {
+            abort(403, 'Akses Ditolak: Akun Anda tidak memiliki izin akses Timesheet Alat Berat.');
+        }
+
+        $employee = $user->getOrCreateEmployee();
+        if (!$employee || !$employee->canOperateHeavyEquipment()) {
+            abort(403, 'Akses Ditolak: Timesheet Alat Berat hanya dapat diakses oleh akun yang memiliki SIMPER Alat Berat aktif (seperti Excavator/EX, Roughter Crane/RC, Dump Truck/DT, dsb.).');
+        }
+
+        $employee->loadMissing(['simpers.simperType']);
+
+        return $employee;
+    }
+
+    /**
      * Helper query builder untuk memfilter timesheet Heavy Equipment.
      */
-    private function getFilteredQuery(Request $request): Builder
+    private function getFilteredQuery(Request $request, ?Employee $lockedOperator = null): Builder
     {
         $query = UnitSupportTimesheet::with(['vehicle', 'operator', 'createdByUser'])
             ->orderByDesc('date')
             ->orderByDesc('id');
+
+        if ($lockedOperator) {
+            $query->where('operator_id', $lockedOperator->id);
+        }
 
         // Filter Rentang Tanggal
         if ($request->filled('start_date') && $request->filled('end_date')) {
@@ -60,13 +101,13 @@ class SupportTimesheetController extends Controller
             $query->where('vehicle_id', $request->input('vehicle_id'));
         }
 
-        // Filter Operator
-        if ($request->filled('operator_id')) {
+        // Filter Operator (dibatasi otomatis jika mode operator personal)
+        if (!$lockedOperator && $request->filled('operator_id')) {
             $query->where('operator_id', $request->input('operator_id'));
         }
 
         // Filter Jenis Personil / Operator (Karyawan / Sukon / dsb)
-        if ($request->filled('operator_type')) {
+        if (!$lockedOperator && $request->filled('operator_type')) {
             $query->whereHas('operator', function (Builder $oq) use ($request) {
                 $oq->where('employee_type', $request->input('operator_type'));
             });
@@ -119,6 +160,10 @@ class SupportTimesheetController extends Controller
      */
     public function index(Request $request): View
     {
+        $user = auth()->user();
+        $isPersonalOperatorMode = !$this->isPrivilegedTimesheetUser($user);
+        $personalOperator = $isPersonalOperatorMode ? $this->resolvePersonalOperatorOrAbort($user) : null;
+
         $today = Carbon::today()->toDateString();
         $startDate = $request->input('start_date', $today);
         $endDate = $request->input('end_date', $today);
@@ -130,11 +175,11 @@ class SupportTimesheetController extends Controller
             $perPage = 15;
         }
 
-        $query = $this->getFilteredQuery($request);
+        $query = $this->getFilteredQuery($request, $personalOperator);
         $timesheets = $query->paginate($perPage)->withQueryString();
 
         // KPI Ringkasan Data Terfilter
-        $statsItems = (clone $this->getFilteredQuery($request))->get();
+        $statsItems = (clone $this->getFilteredQuery($request, $personalOperator))->get();
         $totalEntries = $statsItems->count();
         $totalOperatingHours = 0.0;
         foreach ($statsItems as $item) {
@@ -160,9 +205,18 @@ class SupportTimesheetController extends Controller
             ->orderBy('code')
             ->get();
 
-        $operators = Employee::with(['simpers.simperType'])
-            ->orderBy('name')
-            ->get(['id', 'nik', 'name', 'position', 'is_operator', 'employee_type', 'simper_expired_at']);
+        // Jika mode operator personal, tampilkan hanya unit alat berat yang dicakup oleh SIMPER aktifnya
+        if ($isPersonalOperatorMode && $personalOperator) {
+            $unitSupports = $unitSupports
+                ->filter(fn (Vehicle $u) => $personalOperator->hasValidSimperForVehicle($u))
+                ->values();
+
+            $operators = collect([$personalOperator]);
+        } else {
+            $operators = Employee::with(['simpers.simperType'])
+                ->orderBy('name')
+                ->get(['id', 'nik', 'name', 'position', 'is_operator', 'employee_type', 'simper_expired_at']);
+        }
 
         // Pemetaan kualifikasi SIMPER: Unit ID => Daftar Operator ID yang memiliki izin SIMPER sah
         $unitOperatorsMap = [];
@@ -234,15 +288,25 @@ class SupportTimesheetController extends Controller
             'activityTypes',
             'locationSuggestions',
             'unitLocations',
-            'otherLocations'
+            'otherLocations',
+            'isPersonalOperatorMode',
+            'personalOperator'
         ));
     }
 
     /**
-     * Simpan entri timesheet baru yang diinput oleh Admin QMA.
+     * Simpan entri timesheet baru (oleh Admin QMA maupun Operator bersimper Alat Berat).
      */
     public function store(Request $request): RedirectResponse
     {
+        $user = auth()->user();
+        $isPersonalOperatorMode = !$this->isPrivilegedTimesheetUser($user);
+        $personalOperator = $isPersonalOperatorMode ? $this->resolvePersonalOperatorOrAbort($user) : null;
+
+        // Kunci operator_id langsung ke akun yang sedang login pada mode operator personal
+        if ($isPersonalOperatorMode && $personalOperator) {
+            $request->merge(['operator_id' => $personalOperator->id]);
+        }
         // 1. Tangani pencarian unit jika user mengetik kode/nama unit
         if (!$request->filled('vehicle_id') && ($request->filled('vehicle_code') || $request->filled('vehicle_input'))) {
             $typed = trim($request->input('vehicle_code') ?: $request->input('vehicle_input'));
@@ -307,7 +371,16 @@ class SupportTimesheetController extends Controller
         ]);
 
         $vehicle = Vehicle::with(['parent.requiredSimperType', 'requiredSimperType'])->findOrFail($validated['vehicle_id']);
-        $operator = Employee::with(['simpers.simperType'])->findOrFail($validated['operator_id']);
+        if (!$vehicle->isUnitSupport()) {
+            return back()
+                ->withInput()
+                ->with('error', "Unit {$vehicle->code} bukan termasuk kategori Alat Berat / Heavy Equipment.");
+        }
+
+        $operatorId = ($isPersonalOperatorMode && $personalOperator) ? $personalOperator->id : (int) $validated['operator_id'];
+        $operator = ($isPersonalOperatorMode && $personalOperator)
+            ? $personalOperator
+            : Employee::with(['simpers.simperType'])->findOrFail($operatorId);
 
         if (!$operator->hasValidSimperForVehicle($vehicle)) {
             $unitLabel = trim("{$vehicle->code} " . ($vehicle->brand_type ?? ''));
@@ -444,6 +517,10 @@ class SupportTimesheetController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
+        if (!$this->isPrivilegedTimesheetUser(auth()->user())) {
+            abort(403, 'Akses Ditolak: Hanya Admin QMA atau Super Admin yang berwenang mengubah entri timesheet.');
+        }
+
         $timesheet = UnitSupportTimesheet::findOrFail($id);
 
         // 1. Tangani pencarian unit jika user mengetik kode/nama unit
@@ -506,6 +583,12 @@ class SupportTimesheetController extends Controller
         $shift = $validated['shift'] ?: 'Shift Siang';
 
         $vehicle = Vehicle::with(['parent.requiredSimperType', 'requiredSimperType'])->findOrFail($validated['vehicle_id']);
+        if (!$vehicle->isUnitSupport()) {
+            return back()
+                ->withInput()
+                ->with('error', "Unit {$vehicle->code} bukan termasuk kategori Alat Berat / Heavy Equipment.");
+        }
+
         $operator = Employee::with(['simpers.simperType'])->findOrFail($validated['operator_id']);
 
         if ((int) $timesheet->operator_id !== (int) $operator->id || (int) $timesheet->vehicle_id !== (int) $vehicle->id) {
@@ -551,6 +634,10 @@ class SupportTimesheetController extends Controller
      */
     public function destroy(int $id): RedirectResponse
     {
+        if (!$this->isPrivilegedTimesheetUser(auth()->user())) {
+            abort(403, 'Akses Ditolak: Hanya Admin QMA atau Super Admin yang berwenang menghapus entri timesheet.');
+        }
+
         $timesheet = UnitSupportTimesheet::findOrFail($id);
         $no = $timesheet->timesheet_no;
         $timesheet->delete();
@@ -563,7 +650,9 @@ class SupportTimesheetController extends Controller
      */
     public function exportExcel(Request $request): Response
     {
-        $timesheets = $this->getFilteredQuery($request)->get();
+        $user = auth()->user();
+        $lockedOperator = !$this->isPrivilegedTimesheetUser($user) ? $this->resolvePersonalOperatorOrAbort($user) : null;
+        $timesheets = $this->getFilteredQuery($request, $lockedOperator)->get();
 
         $metaLines = [
             'Laporan Timesheet Operasional Heavy Equipment',
@@ -665,7 +754,9 @@ class SupportTimesheetController extends Controller
      */
     public function exportPdf(Request $request): Response
     {
-        $timesheets = $this->getFilteredQuery($request)->get();
+        $user = auth()->user();
+        $lockedOperator = !$this->isPrivilegedTimesheetUser($user) ? $this->resolvePersonalOperatorOrAbort($user) : null;
+        $timesheets = $this->getFilteredQuery($request, $lockedOperator)->get();
 
         $metaLeft = [
             'Sub-Sistem' => 'Quality Management Asset (QMA)',

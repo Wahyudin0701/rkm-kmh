@@ -161,24 +161,56 @@ class Employee extends Model
 
         if ($vehicle->isUnitSupport()) {
             $catName = $vehicle->unit_category ?: $vehicle->parent?->unit_category;
+            $unitType = $vehicle->unit_type ?: $vehicle->parent?->unit_type;
             $brandName = $vehicle->brand_type ?: $vehicle->parent?->brand_type;
 
-            // Cek apakah personil memiliki izin SIMPER dengan scope kategori alat berat ini (misal: 'Dump Truck', 'Excavator', dll.)
-            if ($catName && $this->hasValidSimperForScope($catName)) {
-                return true;
-            }
-            if ($brandName && $this->hasValidSimperForScope($brandName)) {
-                return true;
+            // Cek apakah personil memiliki izin SIMPER dengan scope kategori/tipe alat berat ini
+            foreach ([$catName, $unitType, $brandName] as $candidateScope) {
+                if ($candidateScope && $this->hasValidSimperForScope($candidateScope)) {
+                    return true;
+                }
             }
 
-            // Cek jika brand type mengandung kategori spesifik yang dimiliki SIMPER personil
-            if ($brandName) {
+            // Cek kecocokan berdasarkan awalan kode unit (misal EX 03 -> Excavator, RC 02 -> Rough Terrain Crane)
+            $rawCode = strtoupper(trim((string) $vehicle->code));
+            $normalizedCode = str_starts_with($rawCode, 'CAT-') ? substr($rawCode, 4) : $rawCode;
+            if (preg_match('/^([A-Z]+)/', $normalizedCode, $m)) {
+                $prefixScopeMap = [
+                    'EX' => ['Excavator', 'SIMPER-EX'],
+                    'RC' => ['Rough Terrain Crane', 'SIMPER-RC'],
+                    'DT' => ['Dump Truck', 'SIMPER-DT'],
+                    'WL' => ['Wheel Loader', 'SIMPER-WL'],
+                    'MG' => ['Motor Grader', 'SIMPER-MG'],
+                    'DZ' => ['Dozer', 'SIMPER-DZ'],
+                    'FK' => ['Forklift', 'SIMPER-FK'],
+                    'FL' => ['Forklift', 'SIMPER-FK'],
+                    'CC' => ['Crawler Crane', 'SIMPER-CC'],
+                    'CT' => ['Crane Truck', 'SIMPER-CT'],
+                    'TM' => ['Truk Mixer', 'SIMPER-TM'],
+                    'MT' => ['Truk Mixer', 'SIMPER-TM'],
+                    'WT' => ['Water Truck', 'SIMPER-WT'],
+                    'FT' => ['Fuel Truck', 'SIMPER-FT'],
+                    'VB' => ['Vibro', 'SIMPER-VB'],
+                    'BL' => ['Boomlift', 'SIMPER-BL'],
+                ];
+                $prefix = $m[1];
+                if (isset($prefixScopeMap[$prefix])) {
+                    [$scopeLabel, $simperCode] = $prefixScopeMap[$prefix];
+                    if ($this->hasValidSimperForScope($scopeLabel) || $this->hasValidSimperForType($simperCode)) {
+                        return true;
+                    }
+                }
+            }
+
+            // Cek jika brand type / unit type mengandung kategori spesifik yang dimiliki SIMPER personil
+            $searchText = trim(implode(' ', array_filter([$catName, $unitType, $brandName])));
+            if ($searchText !== '') {
                 $simpers = $this->relationLoaded('simpers') ? $this->simpers : $this->simpers()->with('simperType')->get();
                 foreach ($simpers as $s) {
                     if ($s->isValid() && $s->simperType) {
                         foreach ($s->simperType->scopes as $scope) {
                             if (!in_array($scope, [SimperType::SCOPE_ALL, SimperType::SCOPE_LIGHT_VEHICLE, SimperType::SCOPE_UNIT_SUPPORT_MOBILE, SimperType::SCOPE_UNIT_SUPPORT_HEAVY], true)) {
-                                if (stripos($brandName, $scope) !== false) {
+                                if (stripos($searchText, $scope) !== false) {
                                     return true;
                                 }
                             }
@@ -190,7 +222,8 @@ class Employee extends Model
             $isMobile = $vehicle->is_timesheet_mobile 
                 || ($vehicle->parent && $vehicle->parent->is_timesheet_mobile)
                 || str_starts_with(strtoupper($vehicle->code), 'DT')
-                || (stripos($catName ?? '', 'Dump Truck') !== false);
+                || (stripos($catName ?? '', 'Dump Truck') !== false)
+                || (stripos($unitType ?? '', 'Dump Truck') !== false);
 
             if ($isMobile) {
                 return $this->hasValidSimperForType('SIMPER-DT')

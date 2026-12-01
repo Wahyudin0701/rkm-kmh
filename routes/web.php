@@ -191,6 +191,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/karyawan/aktivitas/{id}/cancel', [\App\Http\Controllers\Employee\DashboardController::class, 'cancelActivity'])->name('employee.activity.cancel');
     Route::get('/timesheet', [VehicleActivityFormController::class, 'index'])->name('timesheet.index')->middleware('permission:employee.timesheet|qma.vehicles.view|qma.logs.view');
     Route::get('/mobilisasi', [VehicleActivityFormController::class, 'index'])->name('mobilisasi.index')->middleware('permission:employee.timesheet|qma.vehicles.view|qma.logs.view');
+    Route::get('/karyawan/timesheet-alat-berat', [SupportTimesheetController::class, 'index'])->name('employee.support_timesheet.index')->middleware('permission:employee.support_timesheet|qma.logs.view');
+    Route::post('/karyawan/timesheet-alat-berat', [SupportTimesheetController::class, 'store'])->name('employee.support_timesheet.store')->middleware('permission:employee.support_timesheet|qma.logs.edit_odometer|qma.vehicles.create');
 
     // 7. Modul Profil Saya (Seluruh Pengguna Terautentikasi)
     Route::get('/profile', [ProfileController::class, 'index'])->name('profile.index');
